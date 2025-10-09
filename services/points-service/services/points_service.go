@@ -36,9 +36,9 @@ func (ps *PointsService) DistributePoints(ctx context.Context, req *models.Point
 	log.Printf("Starting points distribution for batch %s with %d tasks", req.BatchID, len(req.Tasks))
 
 	// 1. Calculate total VLC for each type (for logging purposes)
-	totalCreationVLC, totalRetweetVLC := ps.calculateTotalVLC(req.Tasks)
+	totalCreationVLC, totalRetweetVLC, totalTgcheckVLC := ps.calculateTotalVLC(req.Tasks)
 
-	if totalCreationVLC == 0 && totalRetweetVLC == 0 {
+	if totalCreationVLC == 0 && totalRetweetVLC == 0 && totalTgcheckVLC == 0 {
 		return &models.PointsDistributionResult{
 			BatchID:      req.BatchID,
 			Status:       "failed",
@@ -47,7 +47,7 @@ func (ps *PointsService) DistributePoints(ctx context.Context, req *models.Point
 		}, fmt.Errorf("no VLC found for distribution")
 	}
 
-	log.Printf("📊 VLC Stats - Creation: %d, Retweet: %d (NEW: VLC directly equals points)", totalCreationVLC, totalRetweetVLC)
+	log.Printf("📊 VLC Stats - Creation: %d, Retweet: %d, TGCheck: %d (NEW: VLC directly equals points)", totalCreationVLC, totalRetweetVLC, totalTgcheckVLC)
 
 	// 2. Aggregate VLC by user
 	userVLCMap := ps.aggregateUserVLC(req.Tasks)
@@ -104,13 +104,16 @@ func (ps *PointsService) DistributePoints(ctx context.Context, req *models.Point
 }
 
 // calculateTotalVLC calculates total VLC
-func (ps *PointsService) calculateTotalVLC(tasks []models.TaskVLC) (creationVLC, retweetVLC int) {
+func (ps *PointsService) calculateTotalVLC(tasks []models.TaskVLC) (creationVLC, retweetVLC, tgcheckVLC int) {
 	for _, task := range tasks {
 		switch task.TaskType {
 		case "creation":
 			creationVLC += task.VLCValue
 		case "retweet":
 			retweetVLC += task.VLCValue
+		case "tgcheck":
+			// Keep independent; do not include in retweet totals for backward compatibility
+			tgcheckVLC += task.VLCValue
 		}
 	}
 	return
@@ -122,7 +125,7 @@ func (ps *PointsService) aggregateUserVLC(tasks []models.TaskVLC) map[string]map
 
 	for _, task := range tasks {
 		if _, exists := userVLCMap[task.UserWallet]; !exists {
-			userVLCMap[task.UserWallet] = map[string]int{"creation": 0, "retweet": 0}
+			userVLCMap[task.UserWallet] = map[string]int{"creation": 0, "retweet": 0, "tgcheck": 0}
 		}
 		userVLCMap[task.UserWallet][task.TaskType] += task.VLCValue
 	}
@@ -134,6 +137,7 @@ func (ps *PointsService) aggregateUserVLC(tasks []models.TaskVLC) map[string]map
 func (ps *PointsService) calculateUserPoints(userWallet string, vlcData map[string]int, creationPoints, retweetPoints, totalCreationVLC, totalRetweetVLC int) models.UserPointsResult {
 	creationVLC := vlcData["creation"]
 	retweetVLC := vlcData["retweet"]
+	tgcheckVLC := vlcData["tgcheck"]
 
 	// NEW: VLC directly corresponds to points (1 VLC = 1 point)
 	// No more complex percentage-based distribution
@@ -144,12 +148,18 @@ func (ps *PointsService) calculateUserPoints(userWallet string, vlcData map[stri
 
 	// For retweet tasks: VLC value directly equals points
 	retweetPointsEarned = float64(retweetVLC)
+	// For tgcheck tasks: VLC value directly equals points (independent type)
+	tgcheckPointsEarned := float64(tgcheckVLC)
 
-	totalPoints := creationPointsEarned + retweetPointsEarned
+	totalPoints := creationPointsEarned + retweetPointsEarned + tgcheckPointsEarned
 	roundedPoints := int(math.Round(totalPoints))
 
-	log.Printf("🎯 Direct VLC-to-Points for user %s: Creation VLC=%d → %d points, Retweet VLC=%d → %d points, Total=%d points",
-		userWallet[:10]+"...", creationVLC, int(creationPointsEarned), retweetVLC, int(retweetPointsEarned), roundedPoints)
+	log.Printf("🎯 Direct VLC-to-Points for user %s: Creation VLC=%d → %d, Retweet VLC=%d → %d, TG VLC=%d → %d, Total=%d",
+		userWallet[:10]+"...",
+		creationVLC, int(creationPointsEarned),
+		retweetVLC, int(retweetPointsEarned),
+		tgcheckVLC, int(tgcheckPointsEarned),
+		roundedPoints)
 
 	return models.UserPointsResult{
 		UserWallet:     userWallet,

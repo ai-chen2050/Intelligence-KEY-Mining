@@ -13,7 +13,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-BASE_URL="${BASE_URL:-http://localhost:8001}"
+BASE_URL="${BASE_URL:-http://localhost:8081}"
 TEST_WALLET="0x1234567890abcdef1234567890abcdef12345678"
 
 # Logging functions
@@ -54,12 +54,53 @@ test_task_creation() {
         -H "Content-Type: application/json" \
         -d '{
             "user_wallet": "'$TEST_WALLET'",
-            "project_name": "Hetu Network Test",
+            "task_type": "task_creation",
+            "project_name": "Hetu Network",
             "project_icon": "https://example.com/icon.png",
             "description": "Test task creation functionality",
             "twitter_username": "@HetuNetwork",
             "twitter_link": "https://twitter.com/HetuNetwork",
-            "tweet_id": "1234567890"
+            "tweet_id": "1234567890",
+            "deadline": "2026-01-01T00:00:00Z"
+        }')
+    
+    if echo "$response" | grep -q '"success":true'; then
+        local task_id=$(echo "$response" | grep -o '"task_id":"[^"]*"' | cut -d'"' -f4)
+        log_success "Task created successfully, Task ID: $task_id"
+        
+        # Test retrieving task status
+        log_info "Retrieving task status..."
+        local status_response=$(curl -s "$BASE_URL/api/v1/task-creation/status/$task_id")
+        
+        if echo "$status_response" | grep -q '"success":true'; then
+            log_success "Task status retrieved successfully"
+        else
+            log_error "Failed to retrieve task status"
+            echo "$status_response"
+        fi
+        
+        echo "$task_id"
+    else
+        log_error "Task creation failed"
+        echo "$response"
+        return 1
+    fi
+}
+
+test_task_creation_tgcheck() {
+    log_info "Testing task-creation feature..."
+    
+    local response=$(curl -s -X POST "$BASE_URL/api/v1/task-creation/create-tg" \
+        -H "Content-Type: application/json" \
+        -d '{
+            "user_wallet": "'$TEST_WALLET'",
+            "task_type": "telegram_check",
+            "project_name": "Hetu Network Telegram Test",
+            "project_icon": "https://example.com/icon.png",
+            "description": "Test task Telegram creation functionality",
+            "telegram_username": "@HetuNetwork",
+            "telegram_id": "1234567890",
+            "deadline": "2026-01-01T00:00:00Z"
         }')
     
     if echo "$response" | grep -q '"success":true'; then
@@ -231,6 +272,12 @@ main() {
     echo "1. Task-Creation Feature Test"
     echo "--------------------------------------"
     test_task_creation
+    echo
+
+    # Test task tgcheck
+    echo "2. Task-Tgcheck Feature Test"
+    echo "--------------------------------------"
+    test_task_creation_tgcheck
     echo
     
     # Test batch verification

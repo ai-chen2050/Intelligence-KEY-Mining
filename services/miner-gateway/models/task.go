@@ -13,6 +13,7 @@ const (
 	TwitterRetweetTask TaskType = "twitter_retweet"
 	DiscordMessageTask TaskType = "discord_message"
 	EmailConfirmTask   TaskType = "email_confirm"
+	TelegramCheckTask TaskType = "telegram_check"
 	// New task types
 	TaskCreationTask TaskType = "task_creation"
 	// Note: BatchVerificationTask removed - it's an operation, not a task type
@@ -112,6 +113,18 @@ type TaskCreationRequest struct {
 	TwitterLink     string    `json:"twitter_link" binding:"required"`
 	TweetID         string    `json:"tweet_id" binding:"required"`
 	Deadline        time.Time `json:"deadline" binding:"required"` // Task deadline
+}
+
+// TaskCreateTGRequest represents telegramtask creation request
+type TaskCreateTGRequest struct {
+	UserWallet      string    `json:"user_wallet" binding:"required"`
+	TaskType        string    `json:"task_type" binding:"required"` // API task type string
+	ProjectName     string    `json:"project_name" binding:"required"`
+	ProjectIcon     string    `json:"project_icon"`
+	Description     string    `json:"description" binding:"required"`
+	TelegramUsername string    `json:"telegram_username" binding:"required"`
+	TelegramID       string    `json:"telegram_id" binding:"required"`
+	Deadline         time.Time `json:"deadline" binding:"required"` // Task deadline
 }
 
 // TaskCreationResponse represents task creation response

@@ -228,8 +228,8 @@ func (ph *PointsHandler) validateDistributionRequest(req *models.PointsDistribut
 		if task.UserWallet == "" {
 			return fmt.Errorf("task[%d]: user_wallet is required", i)
 		}
-		if task.TaskType != "creation" && task.TaskType != "retweet" {
-			return fmt.Errorf("task[%d]: task_type must be 'creation' or 'retweet'", i)
+		if task.TaskType != "creation" && task.TaskType != "retweet" && task.TaskType != "tgcheck" {
+			return fmt.Errorf("task[%d]: task_type must be 'creation', 'retweet' or 'tgcheck'", i)
 		}
 		if task.VLCValue < 0 {
 			return fmt.Errorf("task[%d]: vlc_value cannot be negative", i)

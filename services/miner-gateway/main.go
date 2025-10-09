@@ -46,6 +46,7 @@ func main() {
 	verifierRegistry.RegisterVerifier("task_creation", verifiers.NewTaskCreationVerifier())
 	// Register TwitterVerifier for payload validation only (actual verification is done by TwitterVerificationService)
 	verifierRegistry.RegisterVerifier("twitter_retweet", verifiers.NewTwitterVerifier("", ""))
+	verifierRegistry.RegisterVerifier("telegram_check", verifiers.NewTelegramVerifier())
 
 	// 4. Initialize services
 	vlcService := services.NewVLCService()
@@ -218,6 +219,7 @@ func setupRoutes(
 		taskCreation := v1.Group("/task-creation")
 		{
 			taskCreation.POST("/create", taskCreationHandler.CreateTwitterTask)
+			taskCreation.POST("/create-tg", taskCreationHandler.CreateTelegramTask)
 			taskCreation.GET("/status/:id", taskCreationHandler.GetTaskCreationStatus)
 			taskCreation.GET("/user/:wallet", taskCreationHandler.ListUserTaskCreations)
 			taskCreation.GET("/stats", taskCreationHandler.GetTaskCreationStats)

@@ -114,11 +114,28 @@ func (vs *ValidatorScheduler) schedulerLoop() {
 func (vs *ValidatorScheduler) runAutoMode() {
 	log.Printf("🔄 Auto mode: Running validation every %v", vs.pollInterval)
 
-	// Start immediately
+	// Start a dedicated goroutine for telegram_check with 500ms ticker
+	go func() {
+		tgTickInterval := 500 * time.Millisecond
+		// Run once immediately
+		vs.processTelegramCheckTasks()
+		ticker := time.NewTicker(tgTickInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-vs.ctx.Done():
+				return
+			case <-ticker.C:
+				vs.processTelegramCheckTasks()
+			}
+		}
+	}()
+
+	// Start immediately for the main scheduler
 	log.Printf("🔄 Running initial validation at %v", time.Now().Format("2006-01-02 15:04:05"))
 	vs.processPendingTasks()
 
-	// Then run at regular intervals
+	// Then run at regular intervals with vs.pollInterval
 	ticker := time.NewTicker(vs.pollInterval)
 	defer ticker.Stop()
 
@@ -129,6 +146,73 @@ func (vs *ValidatorScheduler) runAutoMode() {
 		case <-ticker.C:
 			log.Printf("🔄 Running scheduled validation at %v", time.Now().Format("2006-01-02 15:04:05"))
 			vs.processPendingTasks()
+		}
+	}
+}
+
+// processTelegramCheckTasks processes telegram_check tasks directly and distributes points immediately
+func (vs *ValidatorScheduler) processTelegramCheckTasks() {
+	ctx := vs.ctx
+	tasks, err := vs.getTasksByTypeAndStatus(ctx, string(models.TelegramCheckTask), string(models.TaskPendingVerification))
+	if err != nil {
+		log.Printf("Error fetching telegram_check tasks: %v", err)
+		return
+	}
+	if len(tasks) == 0 {
+		return
+	}
+
+	validTasks, err := vs.checkAndFilterExpiredTasks(ctx, tasks)
+	if err != nil {
+		log.Printf("Error filtering expired telegram_check tasks: %v", err)
+		return
+	}
+	if len(validTasks) == 0 {
+		return
+	}
+
+	// If points client is unavailable, skip to avoid errors
+	if vs.pointsClient == nil {
+		log.Printf("Points client not configured; skipping telegram_check points distribution for %d tasks", len(validTasks))
+		return
+	}
+
+	// Build a single batch request for efficiency
+	vlcTasks := make([]points.TaskVLC, 0, len(validTasks))
+	for _, t := range validTasks {
+		vlcTasks = append(vlcTasks, points.TaskVLC{
+			UserWallet: t.UserWallet,
+			// Use dedicated tgcheck type for telegram check tasks
+			TaskType: "tgcheck",
+			VLCValue: 1,
+			TaskID:   t.ID,
+		})
+	}
+
+	req := &points.PointsDistributionRequest{
+		BatchID:     fmt.Sprintf("telegram_%d", time.Now().UnixNano()),
+		TriggerType: "telegram_check",
+		Timestamp:   time.Now(),
+		Tasks:       vlcTasks,
+	}
+
+	result, err := vs.pointsClient.DistributePoints(ctx, req)
+	if err != nil {
+		log.Printf("Failed to distribute points for telegram_check: %v", err)
+		return
+	}
+
+	// Mark tasks as VERIFIED with a simple proof snapshot
+	for _, t := range validTasks {
+		proof := map[string]interface{}{
+			"verified":           true,
+			"verified_at":        time.Now(),
+			"method":             "telegram_check_direct",
+			"distribution_batch": result.BatchID,
+		}
+		proofJSON, _ := json.Marshal(proof)
+		if err := vs.taskService.updateTaskStatusWithProof(ctx, t.ID, models.TaskVerified, proofJSON); err != nil {
+			log.Printf("Failed to update telegram_check task %s status: %v", t.ID, err)
 		}
 	}
 }

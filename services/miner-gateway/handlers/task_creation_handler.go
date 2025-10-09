@@ -157,6 +157,107 @@ func (tch *TaskCreationHandler) CreateTwitterTask(c *gin.Context) {
 	}
 }
 
+// CreateTelegramTask handles Twitter task creation
+func (tch *TaskCreationHandler) CreateTelegramTask(c *gin.Context) {
+	var req models.TaskCreateTGRequest
+
+	// Bind request parameters
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid request format: " + err.Error(),
+		})
+		return
+	}
+
+	// Map API task type to internal task type
+	var internalTaskType models.TaskType
+	switch req.TaskType {
+	case "telegram_check":
+		internalTaskType = models.TelegramCheckTask // Maps to "telegram_check"
+	case "task_creation":
+		internalTaskType = models.TaskCreationTask // Maps to "task_creation"
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Invalid task type. Must be 'telegram_check' or 'task_creation'",
+		})
+		return
+	}
+
+	// Handle subnet creation/lookup
+	var subnetID string
+	if req.ProjectName != "" {
+		subnetReq := &models.SubnetCreateRequest{
+			Name:          req.ProjectName,
+			Icon:          req.ProjectIcon,
+			CreatorWallet: req.UserWallet,
+		}
+
+		subnet, err := tch.subnetService.FindOrCreateSubnet(c.Request.Context(), subnetReq)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"success": false,
+				"message": "Failed to handle subnet: " + err.Error(),
+			})
+			return
+		}
+		subnetID = subnet.ID
+	}
+
+	// Validate deadline from API request
+	now := time.Now()
+	if req.Deadline.Before(now) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Deadline must be in the future",
+		})
+		return
+	}
+
+	expiresAt := req.Deadline
+
+	// Build task submission request
+	taskReq := &models.TaskSubmitRequest{
+		UserWallet: req.UserWallet,
+		TaskType:   string(internalTaskType), // Use internal task type
+		SubnetID:   subnetID,
+		ExpiresAt:  &expiresAt,
+		Payload: map[string]interface{}{
+			"project_name":      req.ProjectName,
+			"project_icon":      req.ProjectIcon,
+			"description":       req.Description,
+			"telegram_username": req.TelegramUsername,
+			"telegram_id":       req.TelegramID,
+			"subnet_id":         subnetID,
+		},
+	}
+
+	// Submit task
+	response, err := tch.taskService.SubmitTask(c.Request.Context(), taskReq)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Failed to create task: " + err.Error(),
+		})
+		return
+	}
+
+	// Build response
+	taskCreationResponse := &models.TaskCreationResponse{
+		Success:  response.Success,
+		TaskID:   response.TaskID,
+		Message:  response.Message,
+		VLCValue: response.VLCValue,
+	}
+
+	if response.Success {
+		c.JSON(http.StatusCreated, taskCreationResponse)
+	} else {
+		c.JSON(http.StatusBadRequest, taskCreationResponse)
+	}
+}
+
 // GetTaskCreationStatus gets the status of a task creation
 func (tch *TaskCreationHandler) GetTaskCreationStatus(c *gin.Context) {
 	taskID := c.Param("id")
